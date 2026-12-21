@@ -63,6 +63,7 @@ namespace DeadCellsMultiplayerMod
                     return false;
                 }
                 SendPlayerSavesToClient(clientId, null, send);
+                SendHostSharedMetaToClient(send);
                 if (!TrySendContinueWorldToClients(out var reason, send))
                 {
                     _log?.Warning("[NetMod][Continue] Rejoin snapshot failed: {Reason}", reason);

@@ -241,6 +241,14 @@ internal static partial class LobbySession
 
     internal static string HostPlayersSaveFolder => GetAbsoluteSavePath(MultiplayerSaveFolderName + "/players");
 
+    internal static void ResetClientCharacterUploadCache()
+    {
+        lock (s_playerSaveSyncLock)
+        {
+            s_lastUploadedCharacter = null;
+        }
+    }
+
     internal static void ResetHostPlayerSaveSync()
     {
         lock (s_playerSaveSyncLock)

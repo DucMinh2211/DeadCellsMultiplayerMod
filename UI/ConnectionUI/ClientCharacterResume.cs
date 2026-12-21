@@ -72,6 +72,7 @@ internal static partial class LobbySession
         _characterBlocked = loading;
         if (!loading) _continueProfile = null;
         _lastProfile = null;
+        ResetClientCharacterUploadCache();
     }
 
     private static CharacterKey? ResolveCharacterKey(int seed)

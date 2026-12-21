@@ -31,6 +31,8 @@ public partial class ModEntry
     private readonly List<WorldItemClaimEvent> _claimedWorldItems = new();
     private readonly HashSet<string> _claimedWorldItemKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _appliedClaimsInCurrentRoom = new(StringComparer.Ordinal);
+    private readonly List<(WorldItemClaimEvent Ev, long ExpiresAt)> _unappliedRoomClaims = new();
+    private long _nextUnappliedClaimRetryAt;
     private string _lastWorldItemReconcileRoom = string.Empty;
     private int _lastWorldItemReconcileSeed;
     private bool _applyingRemoteWorldItemClaim;
@@ -66,6 +68,8 @@ public partial class ModEntry
     {
         _pendingWorldItemChecks.Clear();
         _appliedClaimsInCurrentRoom.Clear();
+        _unappliedRoomClaims.Clear();
+        _nextUnappliedClaimRetryAt = 0;
         _lastWorldItemReconcileRoom = string.Empty;
         _lastWorldItemReconcileSeed = 0;
         if (!changingRoom)
@@ -258,13 +262,39 @@ public partial class ModEntry
                     var key = MakeWorldItemClaimKey(ev);
                     if (_claimedWorldItemKeys.Add(key))
                         _claimedWorldItems.Add(ev);
-                    if (!_appliedClaimsInCurrentRoom.Contains(key) && TryApplyRemoteWorldItemClaim(hero, ev))
-                        _appliedClaimsInCurrentRoom.Add(key);
+                    if (!_appliedClaimsInCurrentRoom.Contains(key))
+                    {
+                        if (TryApplyRemoteWorldItemClaim(hero, ev))
+                            _appliedClaimsInCurrentRoom.Add(key);
+                        else if (_unappliedRoomClaims.Count < 32)
+                            _unappliedRoomClaims.Add((ev, now + 5000));
+                    }
                 }
             }
             finally
             {
                 NetNode.ReleaseConsumedList(incoming);
+            }
+        }
+
+        // Retry claims that arrived slightly before a chest finished spawning its ItemDrop (at most every 500ms).
+        if (_unappliedRoomClaims.Count > 0 && now >= _nextUnappliedClaimRetryAt)
+        {
+            _nextUnappliedClaimRetryAt = now + 500;
+            for (int i = _unappliedRoomClaims.Count - 1; i >= 0; i--)
+            {
+                var (ev, expiresAt) = _unappliedRoomClaims[i];
+                var key = MakeWorldItemClaimKey(ev);
+                if (_appliedClaimsInCurrentRoom.Contains(key) || now >= expiresAt)
+                {
+                    _unappliedRoomClaims.RemoveAt(i);
+                    continue;
+                }
+                if (TryApplyRemoteWorldItemClaim(hero, ev))
+                {
+                    _appliedClaimsInCurrentRoom.Add(key);
+                    _unappliedRoomClaims.RemoveAt(i);
+                }
             }
         }
 

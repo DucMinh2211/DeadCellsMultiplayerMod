@@ -428,7 +428,14 @@ public sealed class CoopAdvancedHardening :
                 }
 
                 if (changed)
-                    LobbySession.ReceiveRemoteUsername(name);
+                {
+                    // Avoid overwriting primary _remoteUsername when a secondary guest sends LOBBYSTATE;
+                    // USER| handles primary identity, while a new/renamed peer only needs a single UI refresh.
+                    if (peerId <= 0 || LobbySession.NetRef == null)
+                        LobbySession.ReceiveRemoteUsername(name);
+                    else
+                        LobbySession.RequestLobbyMenuRefresh();
+                }
             }
         }
         catch (Exception ex)

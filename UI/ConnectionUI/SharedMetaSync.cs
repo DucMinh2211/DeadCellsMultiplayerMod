@@ -146,6 +146,42 @@ internal static partial class LobbySession
         }
     }
 
+    internal static void SendHostSharedMetaToClient(Action<string> directSend)
+    {
+        var net = NetRef;
+        if (net == null || !net.IsAlive || !net.IsHost || directSend == null)
+            return;
+
+        try
+        {
+            var user = dc.pr.Game.Class.ME?.user ?? ResolveHostMenuUserForSharedMeta();
+            if (user == null)
+                return;
+
+            var snapshot = CaptureSharedMetaSnapshot(user, replace: false);
+            if (snapshot == null)
+                return;
+
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot);
+            if (bytes.Length == 0 || bytes.Length > SharedMetaMaxBytes)
+                return;
+
+            var transferId = Guid.NewGuid().ToString("N");
+            var base64 = Convert.ToBase64String(bytes);
+            var count = Math.Max(1, (base64.Length + SharedMetaChunkChars - 1) / SharedMetaChunkChars);
+            for (int i = 0; i < count; i++)
+            {
+                var start = i * SharedMetaChunkChars;
+                var len = Math.Min(SharedMetaChunkChars, base64.Length - start);
+                directSend(string.Create(CultureInfo.InvariantCulture, $"SMETA|{transferId}|{i}|{count}|{base64.Substring(start, len)}\n"));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.Warning("[NetMod][SharedMeta] Failed to send host meta to rejoining client: {Message}", ex.Message);
+        }
+    }
+
     internal static void BroadcastHostSharedMetaForLaunch(bool isNewGame)
     {
         var net = NetRef;
@@ -337,9 +373,17 @@ internal static partial class LobbySession
         SharedMetaSnapshot? snapshot;
         lock (s_sharedMetaLock)
         {
-            snapshot = isNewGameInit ? (s_lastHostNewGameMeta ?? s_pendingSharedMeta) : s_pendingSharedMeta;
-            if (!isNewGameInit)
+            if (isNewGameInit)
+            {
+                snapshot = s_lastHostNewGameMeta ?? s_pendingSharedMeta;
+                s_lastHostNewGameMeta = null;
                 s_pendingSharedMeta = null;
+            }
+            else
+            {
+                snapshot = s_pendingSharedMeta;
+                s_pendingSharedMeta = null;
+            }
         }
 
         if (snapshot == null || user?.itemMeta is not { } meta)
