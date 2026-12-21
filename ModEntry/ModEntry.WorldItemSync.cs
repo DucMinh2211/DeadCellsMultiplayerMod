@@ -2,6 +2,7 @@ using System.Globalization;
 using dc.en;
 using dc.en.inter;
 using dc.tool;
+using ModCore.Utilities;
 
 public readonly record struct WorldItemClaimEvent(string Kind, string Room, int Seed, int X, int Y, string ItemId);
 
@@ -13,6 +14,8 @@ public partial class ModEntry
     private const string WorldItemKindAltar = "ALTAR";
     private const string WorldItemKindLegend = "LEGEND";
     private const string WorldItemKindShop = "SHOP";
+    private const string WorldItemKindKeyGain = "KEY_GAIN";
+    private const string WorldItemKindKeySpend = "KEY_SPEND";
 
     private sealed class PendingWorldItemCheck
     {
@@ -164,6 +167,69 @@ public partial class ModEntry
             if (_pendingWorldItemChecks.Count > 0 && hero?.HashlinkPointer == me?.HashlinkPointer)
                 FlushPendingWorldItemChecks(Environment.TickCount64);
         };
+
+        Hook_Hero.pickItem += (orig, hero, from, item, done) =>
+        {
+            orig(hero, from, item, done);
+            if (!_applyingRemoteWorldItemClaim &&
+                hero != null &&
+                hero.HashlinkPointer == me?.HashlinkPointer &&
+                item?.kind is InventItemKind.BagItem bag)
+            {
+                var keyId = bag.Param0?.ToString() ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(keyId) &&
+                    _teamNet is { IsAlive: true, HasRemote: true } net &&
+                    hero._level?.map is { } map &&
+                    TryGetLocalLevelContext(out var levelId, out var branch))
+                {
+                    var room = PortableCore.InteractionState.ContextKey(levelId, branch);
+                    var at = (dc.Entity?)from ?? hero;
+                    var ev = new WorldItemClaimEvent(WorldItemKindKeyGain, room, map.seed, at.cx, at.cy, keyId);
+                    var key = MakeWorldItemClaimKey(ev);
+                    if (_claimedWorldItemKeys.Add(key))
+                    {
+                        _claimedWorldItems.Add(ev);
+                        _appliedClaimsInCurrentRoom.Add(key);
+                        net.SendWorldItemClaim(ev.Kind, ev.Room, ev.Seed, ev.X, ev.Y, ev.ItemId);
+                        Logger.Information("[NetMod][KeySync] Broadcasted key pickup key={Key} room={Room} at ({X},{Y})",
+                            ev.ItemId, ev.Room, ev.X, ev.Y);
+                    }
+                }
+            }
+        };
+
+        dc.en.inter.door.Hook_LockedDoorButton.onActivate += (orig, button, by, longPress) =>
+        {
+            var door = button?.door;
+            bool wasClosed = door != null && door._closed;
+            var keyId = door?.keyKind?.ToString() ?? string.Empty;
+
+            orig(button, by, longPress);
+
+            if (!_applyingRemoteWorldItemClaim &&
+                wasClosed &&
+                door != null &&
+                !door._closed &&
+                !string.IsNullOrWhiteSpace(keyId) &&
+                by != null &&
+                by.HashlinkPointer == me?.HashlinkPointer &&
+                _teamNet is { IsAlive: true, HasRemote: true } net &&
+                by._level?.map is { } map &&
+                TryGetLocalLevelContext(out var levelId, out var branch))
+            {
+                var room = PortableCore.InteractionState.ContextKey(levelId, branch);
+                var ev = new WorldItemClaimEvent(WorldItemKindKeySpend, room, map.seed, door.cx, door.cy, keyId);
+                var key = MakeWorldItemClaimKey(ev);
+                if (_claimedWorldItemKeys.Add(key))
+                {
+                    _claimedWorldItems.Add(ev);
+                    _appliedClaimsInCurrentRoom.Add(key);
+                    net.SendWorldItemClaim(ev.Kind, ev.Room, ev.Seed, ev.X, ev.Y, ev.ItemId);
+                    Logger.Information("[NetMod][KeySync] Broadcasted key spend key={Key} room={Room} at ({X},{Y})",
+                        ev.ItemId, ev.Room, ev.X, ev.Y);
+                }
+            }
+        };
     }
 
     private PendingWorldItemCheck? CreatePendingWorldItemCheck(string kind, dc.Entity entity, InventItem? item)
@@ -260,8 +326,22 @@ public partial class ModEntry
                 foreach (var ev in incoming)
                 {
                     var key = MakeWorldItemClaimKey(ev);
-                    if (_claimedWorldItemKeys.Add(key))
+                    bool isNewClaim = _claimedWorldItemKeys.Add(key);
+                    if (isNewClaim)
                         _claimedWorldItems.Add(ev);
+
+                    if (ev.Kind == WorldItemKindKeyGain || ev.Kind == WorldItemKindKeySpend)
+                    {
+                        if (isNewClaim)
+                            ApplyRemoteKeyInventorySync(hero, ev);
+                        if (ev.Kind == WorldItemKindKeyGain && !_appliedClaimsInCurrentRoom.Contains(key))
+                        {
+                            if (TryApplyRemoteWorldItemClaim(hero, ev))
+                                _appliedClaimsInCurrentRoom.Add(key);
+                        }
+                        continue;
+                    }
+
                     if (!_appliedClaimsInCurrentRoom.Contains(key))
                     {
                         if (TryApplyRemoteWorldItemClaim(hero, ev))
@@ -364,6 +444,9 @@ public partial class ModEntry
                     case WorldItemKindDrop when ent is ItemDrop drop && !_byEntity.ContainsKey(drop.HashlinkPointer):
                         candidateItem = drop.item;
                         break;
+                    case WorldItemKindKeyGain when ent is ItemDrop keyDrop && keyDrop.item?.kind is InventItemKind.BagItem:
+                        candidateItem = keyDrop.item;
+                        break;
                     case WorldItemKindAltar when ent is ItemAltar altar:
                         candidateItem = altar.item;
                         break;
@@ -377,7 +460,7 @@ public partial class ModEntry
                         continue;
                 }
 
-                if (!IsSyncableEquipmentItem(candidateItem))
+                if (ev.Kind != WorldItemKindKeyGain && !IsSyncableEquipmentItem(candidateItem))
                     continue;
 
                 var candidateId = SafeEquipmentItemId(candidateItem);
@@ -408,6 +491,40 @@ public partial class ModEntry
             Logger.Warning("[NetMod][WorldItemSync] Failed to remove remote {Kind} item={Item}: {Message}",
                 ev.Kind, ev.ItemId, ex.Message);
             return false;
+        }
+        finally
+        {
+            _applyingRemoteWorldItemClaim = false;
+        }
+    }
+
+    private void ApplyRemoteKeyInventorySync(Hero hero, WorldItemClaimEvent ev)
+    {
+        if (hero?.inventory == null || string.IsNullOrWhiteSpace(ev.ItemId))
+            return;
+
+        _applyingRemoteWorldItemClaim = true;
+        try
+        {
+            var bagKind = new InventItemKind.BagItem(ev.ItemId.AsHaxeString());
+            if (ev.Kind == WorldItemKindKeyGain)
+            {
+                var keyItem = new InventItem(bagKind);
+                hero.inventory.add(keyItem);
+                Logger.Information("[NetMod][KeySync] Granted shared key {Key} to local inventory", ev.ItemId);
+            }
+            else if (ev.Kind == WorldItemKindKeySpend)
+            {
+                hero.inventory.removeOne(ev.ItemId.AsHaxeString());
+                Logger.Information("[NetMod][KeySync] Consumed shared key {Key} from local inventory", ev.ItemId);
+            }
+
+            bool hud = true, init = false, transform = false;
+            try { hero.onEquipedItemsChange(ref hud, ref init, ref transform); } catch { }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning("[NetMod][KeySync] Failed to sync key {Kind} {Key}: {Message}", ev.Kind, ev.ItemId, ex.Message);
         }
         finally
         {
