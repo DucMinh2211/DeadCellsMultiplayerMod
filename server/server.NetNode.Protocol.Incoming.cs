@@ -681,9 +681,11 @@ public sealed partial class NetNode
             if (effectiveId.HasValue)
             {
                 int primaryId;
+                string? previousUsername;
                 lock (_sync)
                 {
                     var state = GetOrCreateRemoteLocked(effectiveId.Value);
+                    previousUsername = state.Username;
                     state.Username = username;
                     state.HasRemote = true;
                     _hasRemote = true;
@@ -698,7 +700,8 @@ public sealed partial class NetNode
                 if (_role == NetRole.Host && senderId.HasValue)
                 {
                     forwardLine = BuildTaggedLine("USER", effectiveId.Value, username);
-                    LobbySession.SendPlayerSavesToClient(effectiveId.Value, username);
+                    if (!string.Equals(previousUsername, username, StringComparison.Ordinal))
+                        LobbySession.SendPlayerSavesToClient(effectiveId.Value, username);
                 }
             }
             return true;

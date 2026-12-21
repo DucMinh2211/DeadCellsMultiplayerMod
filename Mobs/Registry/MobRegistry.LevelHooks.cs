@@ -199,7 +199,29 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
                 HookGuard.Report("Level.unregisterEntity", ex);
             }
 
-            orig(self, clid);
+            try
+            {
+                orig(self, clid);
+            }
+            catch (Exception ex) when (IsEntityNotRegisteredOnLevelException(ex))
+            {
+                // A purged GhostKing or double-GC'd entity can still sit in level.entitiesGC
+                // when Main.writeSave() triggers runEntitiesGC(). Already unregistered is safe to skip.
+                ModEntry.Instance?.Logger.Warning("[MobSync] Ignored duplicate Level.unregisterEntity during GC/save: {Message}", ex.Message);
+            }
+        }
+
+        private static bool IsEntityNotRegisteredOnLevelException(Exception ex)
+        {
+            for (var cur = ex; cur != null; cur = cur.InnerException)
+            {
+                if (!string.IsNullOrEmpty(cur.Message) &&
+                    cur.Message.IndexOf("Entity not registered on this level", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         internal void Hook_Level_onDispose(Hook_Level.orig_onDispose orig, Level self)
