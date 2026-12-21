@@ -212,6 +212,31 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
         private bool IsBeholderTentacle(string? typeSignature) =>
             string.Equals(ExtractRuntimeClassKey(typeSignature), "BeholderTtcl", StringComparison.OrdinalIgnoreCase);
 
+        private Mob? FindExistingLiveBossOfType(Level? level, Type? mobType)
+        {
+            if (level?.entities == null || mobType == null)
+                return null;
+            try
+            {
+                var entities = level.entities;
+                for (int i = 0; i < entities.length; i++)
+                {
+                    if (entities.getDyn(i) is Mob m &&
+                        !m.destroyed &&
+                        m.life > 0 &&
+                        m.GetType() == mobType &&
+                        DeadCellsMultiplayerMod.Mobs.Bosses.BossSyncHelpers.IsBossMob(m))
+                    {
+                        return m;
+                    }
+                }
+            }
+            catch
+            {
+            }
+            return null;
+        }
+
         private Mob? TryCreateClientMobReplica(string? typeSignature, double x, double y)
         {
             // The local boss creates and owns the entire wave. If the host is ahead,
@@ -249,6 +274,14 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
             if (level == null || level.isSubLevel || currentLevel?.HashlinkPointer != level.HashlinkPointer)
             {
                 MobSyncTrace.LogClientSpawn(runtimeClass, false, "no_level");
+                return null;
+            }
+
+            // Never spawn a second Boss replica if a live native Boss of the same class already
+            // exists in this arena (prevents duplicate visual-only Boss on Guest).
+            if (FindExistingLiveBossOfType(level, mobType) != null)
+            {
+                MobSyncTrace.LogClientSpawn(runtimeClass, false, "boss_already_exists");
                 return null;
             }
 

@@ -315,6 +315,31 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
                         continue;
                     }
 
+                    // If a live native Boss of this exact type already exists in the arena (even across the
+                    // room), bind directly to it instead of spawning a duplicate boss replica.
+                    var existingBoss = FindExistingLiveBossOfType(
+                        active,
+                        ResolveMobRuntimeType(ExtractRuntimeClassKey(entry.Type)));
+                    if (existingBoss != null && !MobToId.ContainsKey(existingBoss) && !_registryBindReservedScratch.Contains(existingBoss))
+                    {
+                        MobToId[existingBoss] = entry.NetId;
+                        IdToMob[entry.NetId] = existingBoss;
+                        if (FindTrackedMobIndexLocked(existingBoss) < 0)
+                        {
+                            trackedMobs.Add(existingBoss);
+                            trackedMobIndices[existingBoss] = trackedMobs.Count - 1;
+                        }
+                        _registryBindReservedScratch.Add(existingBoss);
+                        SeedHealthLocked(existingBoss, entry);
+                        MobSyncTrace.LogBindSyncId(
+                            "mobreg_bind_existing_boss",
+                            entry.NetId,
+                            entry.Type ?? string.Empty,
+                            entry.X,
+                            entry.Y);
+                        continue;
+                    }
+
                     var spawned = TryCreateClientMobReplica(entry.Type, entry.X, entry.Y);
                     if (spawned != null)
                     {
