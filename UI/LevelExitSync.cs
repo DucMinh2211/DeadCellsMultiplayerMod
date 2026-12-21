@@ -656,7 +656,12 @@ public partial class LevelExitSync :
             TransitionStuckRetrySeconds);
         _transitionDoorKey = string.Empty;
         _transitionStartedTicks = 0;
+        // Clear the local ready press so a door that refused entry (e.g. RockDoorWithCultistStatues
+        // without the Cultist Outfit) does not immediately re-trigger in an infinite loop every 10s.
+        _localPressed = false;
+        _localDoorKey = string.Empty;
         _hasLastSentState = false;
+        ApplyLocalTimerPause(false);
         MarkExitUiStateDirty();
     }
 
