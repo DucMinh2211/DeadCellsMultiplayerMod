@@ -66,23 +66,16 @@ internal static class KingWeaponSupport
     internal static bool IsInKingContext => _contextDepth > 0;
     internal static bool IsLocalHeroDamageAllowedInKingContext => _allowLocalHeroDamageDepth > 0;
 
-    // Bow controllers have private ammo and charge state (including lantern
-    // souls). Running them on a ghost can lock its pose after release.
-    // The owner sends body frames and projectile visuals. Only shields use
-    // the native remote controller for their sustained defensive stance.
-    internal static bool RequiresVisualOnlyRemoteReplay(string kindId) =>
-        RuntimeVisualOnlyKinds.ContainsKey(kindId);
+    // All remote weapons (including shields like Assault Shield / DashShield) use owner-driven
+    // body-frame pose replay instead of instantiating a native Weapon controller with
+    // Weapon.owner = localHero. Running native BaseShield controllers on localHero leaked shield
+    // affects (96/98/99), dashes, and block animations onto every other player in the room.
+    internal static bool RequiresVisualOnlyRemoteReplay(string kindId) => true;
 
     internal static bool RequiresVisualOnlyRemoteReplay(string kindId, Weapon weapon, out string reason)
     {
-        if (weapon is not dc.tool.weap.BaseShield)
-        {
-            reason = "body-frame";
-            return true;
-        }
-        bool failed = RequiresVisualOnlyRemoteReplay(kindId);
-        reason = failed ? "runtime-fault" : string.Empty;
-        return failed;
+        reason = "body-frame";
+        return true;
     }
 
     /// <summary>
