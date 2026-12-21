@@ -185,9 +185,22 @@ public sealed partial class NetNode
     internal sealed class LiveJoin(bool alreadyPlaying)
     {
         private int _claimed;
-        public bool NeedsWorld(string? kind) => alreadyPlaying && !GameDataSync.IsBossRushLaunchKind(kind);
+        private int _retryCount;
+        // Allow live-join recovery whenever the host is in a non-BossRush run, even if this peer
+        // originally connected in the lobby before the run started and missed the initial launch.
+        public bool NeedsWorld(string? kind) => (alreadyPlaying || LobbySession.IsInActualRun()) && !GameDataSync.IsBossRushLaunchKind(kind);
         public bool TryClaim(string? kind) => NeedsWorld(kind) && Interlocked.Exchange(ref _claimed, 1) == 0;
         public void Retry() => Volatile.Write(ref _claimed, 0);
+        public bool TryScheduleRetry(int maxRetries = 15)
+        {
+            Volatile.Write(ref _claimed, 0);
+            return Interlocked.Increment(ref _retryCount) <= maxRetries;
+        }
+        public void ResetRetries()
+        {
+            Volatile.Write(ref _retryCount, 0);
+            Volatile.Write(ref _claimed, 0);
+        }
     }
 
     private void QueueLiveJoin(int id)
@@ -216,9 +229,33 @@ public sealed partial class NetNode
         if (!join.TryClaim(kind)) return;
         MainThreadPump.EnqueueCriticalMainThreadCoalesced($"net:livejoin:{id}", () =>
         {
-            if (!IsCurrentNetworkSession() || !current() || !LobbySession.IsInActualRun()) return;
-            if (!TryGetRemoteReady(id, out var ready) || !ready || !LobbySession.TryResumePeer(id, send))
-                join.Retry();
+            if (!IsCurrentNetworkSession() || !current() || !LobbySession.IsInActualRun())
+            {
+                join.ResetRetries();
+                return;
+            }
+            if (!TryGetRemoteReady(id, out var ready) || !ready)
+            {
+                join.ResetRetries();
+                return;
+            }
+            if (!LobbySession.TryResumePeer(id, send))
+            {
+                // Host may be mid-cinematic or mid-transition so writeSave() returned false.
+                // Automatically retry every 2s so the guest is not stuck on the waiting screen.
+                if (join.TryScheduleRetry())
+                {
+                    _ = Task.Delay(2000).ContinueWith(_ =>
+                    {
+                        if (IsCurrentNetworkSession() && current() && LobbySession.IsInActualRun())
+                            QueueLiveJoin(id);
+                    });
+                }
+            }
+            else
+            {
+                join.ResetRetries();
+            }
         });
     }
 }

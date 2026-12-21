@@ -64,6 +64,12 @@ namespace DeadCellsMultiplayerMod
                 }
                 SendPlayerSavesToClient(clientId, null, send);
                 SendHostSharedMetaToClient(send);
+                // Client LoadSave readiness requires HasRemoteBossRune(). Always send BOSSRUNE
+                // before GEN so a rejoining peer never stalls on "boss rune not received".
+                if (game.user != null)
+                {
+                    try { GameDataSync.SendBossRune(game.user, NetRef); } catch { }
+                }
                 if (!TrySendContinueWorldToClients(out var reason, send))
                 {
                     _log?.Warning("[NetMod][Continue] Rejoin snapshot failed: {Reason}", reason);
