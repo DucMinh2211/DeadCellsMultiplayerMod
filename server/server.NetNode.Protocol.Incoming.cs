@@ -615,6 +615,21 @@ public sealed partial class NetNode
             return true;
         }
 
+        if (line.StartsWith("SMETA|", StringComparison.Ordinal))
+        {
+            var parts = line.Split('|', 5);
+            if (parts.Length == 5 &&
+                int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkIndex) &&
+                int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkCount))
+            {
+                lock (_sync) _hasRemote = true;
+                LobbySession.ReceiveSharedMetaChunk(senderId ?? 1, parts[1], chunkIndex, chunkCount, parts[4]);
+                if (_role == NetRole.Host && senderId.HasValue)
+                    forwardLine = line + "\n";
+            }
+            return true;
+        }
+
         if (line.StartsWith("WITEM|", StringComparison.Ordinal))
         {
             var parts = line.Split('|', 7);

@@ -313,6 +313,7 @@ namespace DeadCellsMultiplayerMod
         internal static void ResetContinueWorldTransfer()
         {
             ResetHostPlayerSaveSync();
+            ResetSharedMetaSync();
             bool loadActive;
             lock (s_continueWorldLock)
             {

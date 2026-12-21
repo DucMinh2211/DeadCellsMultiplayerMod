@@ -662,6 +662,34 @@ namespace DeadCellsMultiplayerMod
             dc.libs.misc.Hook_Cinematic.update += UpdateQueenTimeline;
             RegisterSharedDrops();
             RegisterWorldItemSync();
+            LobbySession.InitializeSharedMetaHooks();
+            dc.Hook_Main.launchGame += (orig, main, mode, seed, launchArgs) =>
+            {
+                try
+                {
+                    var net = LobbySession.NetRef;
+                    if (net is { IsAlive: true, IsHost: true } &&
+                        mode is dc.LaunchMode.NewGame &&
+                        !TeamRestartInProgress &&
+                        (LobbySession.IsInActualRun() || game != null) &&
+                        !GameDataSync.TryPeekSameRunRestartSeed(out _))
+                    {
+                        var restartSeed = game?.data?.gameSeed is int s && s > 0
+                            ? s
+                            : (GameDataSync.Seed > 0 ? GameDataSync.Seed : Random.Shared.Next(1, 999999));
+                        net.ClearCachedGeneratedLevelStateForRestart();
+                        GameDataSync.ResetGeneratedLevelSyncForRestart();
+                        GameDataSync.BeginSameRunRestart(restartSeed);
+                        net.SendRunRestart(restartSeed);
+                        Logger.Information("[NetMod][RunLaunch] Host manual restart detected via Main.launchGame; synced restart seed={Seed} to guests", restartSeed);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warning("[NetMod][RunLaunch] Host launchGame restart sync failed: {Message}", ex.Message);
+                }
+                orig(main, mode, seed, launchArgs);
+            };
             RegisterFusion();
             Hook_Hero.onEquipedItemsChange += (orig, self, hud, init, transform) =>
             {

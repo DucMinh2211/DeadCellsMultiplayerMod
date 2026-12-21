@@ -229,6 +229,16 @@ public sealed partial class NetNode
             $"WITEM|{kind}|{safeRoom}|{seed}|{x}|{y}|{safeItem}"));
     }
 
+    public void SendSharedMetaChunk(string transferId, int index, int count, string chunk)
+    {
+        if (!HasAnyConnection())
+            return;
+
+        SendRaw(string.Create(
+            CultureInfo.InvariantCulture,
+            $"SMETA|{transferId}|{index}|{count}|{chunk}"));
+    }
+
     public void SendLineToClient(int clientId, string line)
     {
         if (_role != NetRole.Host || clientId <= 0 || string.IsNullOrEmpty(line))

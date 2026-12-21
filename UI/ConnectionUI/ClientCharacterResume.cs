@@ -113,7 +113,7 @@ internal static partial class LobbySession
         }
         if (_characterBlocked || ModEntry.TeamRestartInProgress || hero == null || ModEntry.FusionBody(hero) || _role != NetRole.Client || !_inActualRun ||
             (!force && Environment.TickCount64 < _nextCharacterSave)) return;
-        _nextCharacterSave = Environment.TickCount64 + 2000;
+        _nextCharacterSave = Environment.TickCount64 + 5000;
         try
         {
             if (_characterSession != CoopSession.Generation || hero.destroyed ||
@@ -138,11 +138,32 @@ internal static partial class LobbySession
                 _openedWithPayment.Count == 0 ? null : _openedWithPayment.ToArray());
             var encoded = ClientCharacterStore.Encode(state);
             if (encoded.AsSpan().SequenceEqual(_lastCharacter)) return;
-            ClientCharacterStore.Save(CharacterFolder, key, encoded);
-            UploadClientCharacterToHost(encoded);
-            if (_lastCharacter == null)
-                _log?.Information("[NetMod][Continue] Checkpointed client character {Key}", key);
+            var isFirst = _lastCharacter == null;
             _lastCharacter = encoded;
+            var folder = CharacterFolder;
+            if (force)
+            {
+                ClientCharacterStore.Save(folder, key, encoded);
+                UploadClientCharacterToHost(encoded);
+            }
+            else
+            {
+                // Offload disk I/O + Base64 upload off the main game thread to prevent movement/animation micro-hitches.
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    try
+                    {
+                        ClientCharacterStore.Save(folder, key, encoded);
+                        UploadClientCharacterToHost(encoded);
+                    }
+                    catch (Exception bgEx)
+                    {
+                        _log?.Warning(bgEx, "[NetMod][Continue] Async client character checkpoint failed");
+                    }
+                });
+            }
+            if (isFirst)
+                _log?.Information("[NetMod][Continue] Checkpointed client character {Key}", key);
         }
         catch (Exception ex)
         {

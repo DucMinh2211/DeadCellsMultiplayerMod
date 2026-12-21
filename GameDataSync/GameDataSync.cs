@@ -159,6 +159,22 @@ namespace DeadCellsMultiplayerMod
             {
                 if (LobbySession.IsInActualRun())
                 {
+                    if (currentNet.IsHost && !ModEntry.TeamRestartInProgress)
+                    {
+                        var hostRestartSeed = lvl > 0 ? lvl : (Seed > 0 ? Seed : Random.Shared.Next(1, 999999));
+                        try
+                        {
+                            currentNet.ClearCachedGeneratedLevelStateForRestart();
+                            ResetGeneratedLevelSyncForRestart();
+                            BeginSameRunRestart(hostRestartSeed);
+                            currentNet.SendRunRestart(hostRestartSeed);
+                            _log?.Information("[NetMod][RunLaunch] Broadcasted host in-run restart seed={Seed}", hostRestartSeed);
+                        }
+                        catch (Exception ex)
+                        {
+                            _log?.Warning("[NetMod][RunLaunch] Failed to broadcast host in-run restart: {Message}", ex.Message);
+                        }
+                    }
                     _log?.Information(
                         "[NetMod][RunLaunch] Bypassing nested User.newGame launch sync inside active run seed={Seed}",
                         lvl);
@@ -411,7 +427,11 @@ namespace DeadCellsMultiplayerMod
             _isCustom = isCustom;
             _mode = mode;
             _launch = gdata;
-            if (net != null) LobbySession.ApplySlotProgress(self);
+            if (net != null)
+            {
+                LobbySession.ApplySlotProgress(self);
+                LobbySession.TryApplyPendingSharedMeta(self, isNewGameInit: !sameRunRestart);
+            }
             self.pickDeathItem();
             SendHeroSkin(self, net);
             SendHeroHeadSkin(self, net);
@@ -504,7 +524,7 @@ namespace DeadCellsMultiplayerMod
             }
         }
 
-        private static bool TryPeekSameRunRestartSeed(out int seed)
+        internal static bool TryPeekSameRunRestartSeed(out int seed)
         {
             lock (_sameRunRestartSync)
             {

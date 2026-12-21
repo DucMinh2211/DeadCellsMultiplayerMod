@@ -80,6 +80,7 @@ internal static partial class LobbySession
             user.itemMeta.revealAllBaseItems();
         }
         ApplySlotProgress(user, _characterSlot);
+        TryApplyPendingSharedMeta(user, isNewGameInit: false);
         // The local profile (ItemMetaManager, ItemProgress entries, Tutorial, UserStats) was
         // deserialized from a DIFFERENT save than the host's world. Its hxbit __uid values can
         // collide with objects in the host's save (notably tool.GameData), causing hxbit to
