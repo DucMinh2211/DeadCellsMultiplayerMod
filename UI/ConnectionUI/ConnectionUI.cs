@@ -776,9 +776,11 @@ namespace DeadCellsMultiplayerMod.MultiplayerModUI.Connection
                     var win = dc.hxd.Window.Class.getInstance();
                     var liveUiScale = UiScale.GetResolutionScale();
                     var livePixelScale = UiScale.PixelScale;
+                    var liveW = System.Math.Max(1, (int)UiScale.SceneSpan(win.get_width(), root.absX));
+                    var liveH = System.Math.Max(1, (int)UiScale.SceneSpan(win.get_height(), root.absY));
                     if (win != null &&
-                        (UiScale.SceneSpan(win.get_width(), root.absX) != this._layoutW ||
-                         UiScale.SceneSpan(win.get_height(), root.absY) != this._layoutH ||
+                        (liveW != this._layoutW ||
+                         liveH != this._layoutH ||
                          double.IsNaN(this._lastLayoutUiScale) ||
                          System.Math.Abs(liveUiScale - this._lastLayoutUiScale) > 0.001 ||
                          System.Math.Abs(livePixelScale - this._lastLayoutPixelScale) > 0.001))
