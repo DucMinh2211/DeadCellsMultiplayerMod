@@ -207,6 +207,39 @@ public sealed partial class NetNode
             $"CWORLD|{transferId}|{index}|{count}|{chunk}"));
     }
 
+    public void SendPlayerSaveChunkToHost(string kind, string transferId, int index, int count, string chunk)
+    {
+        if (!HasAnyConnection() || _role != NetRole.Client)
+            return;
+
+        SendRaw(string.Create(
+            CultureInfo.InvariantCulture,
+            $"PSAVE|{kind}|{transferId}|{index}|{count}|{chunk}"));
+    }
+
+    public void SendLineToClient(int clientId, string line)
+    {
+        if (_role != NetRole.Host || clientId <= 0 || string.IsNullOrEmpty(line))
+            return;
+
+        if (!line.EndsWith('\n'))
+            line += "\n";
+
+        lock (_clientsLock)
+        {
+            if (_useSteamTransport && _steamClients.TryGetValue(clientId, out var steam) && steam.HandshakeComplete)
+            {
+                _ = SendLineToSteamClientSafe(steam, line);
+                return;
+            }
+            if (!_useSteamTransport && _clients.TryGetValue(clientId, out var tcp) && tcp.HandshakeComplete)
+            {
+                _ = SendLineToClientSafe(tcp, line);
+                return;
+            }
+        }
+    }
+
     public void SendRunRestart(int seed)
     {
         if (!HasAnyConnection())

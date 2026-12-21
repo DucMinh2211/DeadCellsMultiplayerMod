@@ -217,7 +217,7 @@ public sealed partial class NetNode
         MainThreadPump.EnqueueCriticalMainThreadCoalesced($"net:livejoin:{id}", () =>
         {
             if (!IsCurrentNetworkSession() || !current() || !LobbySession.IsInActualRun()) return;
-            if (!TryGetRemoteReady(id, out var ready) || !ready || !LobbySession.TryResumePeer(send))
+            if (!TryGetRemoteReady(id, out var ready) || !ready || !LobbySession.TryResumePeer(id, send))
                 join.Retry();
         });
     }

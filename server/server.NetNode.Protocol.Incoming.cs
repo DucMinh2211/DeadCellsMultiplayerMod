@@ -565,6 +565,56 @@ public sealed partial class NetNode
             return true;
         }
 
+        if (line.StartsWith("PSAVE|", StringComparison.Ordinal))
+        {
+            // Client -> host only; never forwarded.
+            if (_role == NetRole.Host && senderId.HasValue)
+            {
+                var parts = line.Split('|', 6);
+                if (parts.Length == 6 &&
+                    int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkIndex) &&
+                    int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkCount))
+                {
+                    lock (_sync) _hasRemote = true;
+                    TryGetRemoteUsername(senderId.Value, out var senderUsername);
+                    LobbySession.ReceivePlayerSaveChunkFromClient(
+                        senderId.Value,
+                        senderUsername,
+                        parts[1],
+                        parts[2],
+                        chunkIndex,
+                        chunkCount,
+                        parts[5]);
+                }
+                else
+                {
+                    _log.Warning("[NetNode] Malformed PSAVE line");
+                }
+            }
+            return true;
+        }
+
+        if (line.StartsWith("PLOAD|", StringComparison.Ordinal))
+        {
+            // Host -> client only.
+            if (_role == NetRole.Client)
+            {
+                var parts = line.Split('|', 6);
+                if (parts.Length == 6 &&
+                    int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkIndex) &&
+                    int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var chunkCount))
+                {
+                    lock (_sync) _hasRemote = true;
+                    LobbySession.ReceivePlayerLoadChunkFromHost(parts[1], parts[2], chunkIndex, chunkCount, parts[5]);
+                }
+                else
+                {
+                    _log.Warning("[NetNode] Malformed PLOAD line");
+                }
+            }
+            return true;
+        }
+
         if (line.StartsWith("RESTART|", StringComparison.Ordinal))
         {
             var payload = line["RESTART|".Length..];
@@ -646,7 +696,10 @@ public sealed partial class NetNode
                     LobbySession.ReceiveRemoteUsername(username);
 
                 if (_role == NetRole.Host && senderId.HasValue)
+                {
                     forwardLine = BuildTaggedLine("USER", effectiveId.Value, username);
+                    LobbySession.SendPlayerSavesToClient(effectiveId.Value, username);
+                }
             }
             return true;
         }

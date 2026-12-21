@@ -68,6 +68,7 @@ namespace DeadCellsMultiplayerMod
 
             if (sendToRemote)
             {
+                SendPlayerSavesToAllConnectedClients();
                 SendLaunchModeToRemote();
                 SendCachedGeneratePayload();
             }
@@ -188,6 +189,9 @@ namespace DeadCellsMultiplayerMod
             StartHostServerOnly();
             ClearAuthoritativePendingNewGameLaunch();
             TrySendContinueLaunchPrerequisites(screen);
+
+            // Push each connected guest's personal profile + character save before sending the world.
+            SendPlayerSavesToAllConnectedClients();
 
             // The joining players load THIS save, not one of their own, so it has to reach them
             // before the launch does. If it cannot be read there is nothing correct to launch.

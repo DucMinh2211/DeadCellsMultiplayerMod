@@ -19,8 +19,16 @@ internal static partial class LobbySession
         internal int StartedRuns => Runs ?? 1;
         internal static SlotProgress? Read(byte[] bytes, int slot)
         {
+            var saved = ReadAnySlot(bytes);
+            return saved != null && saved.Slot == slot ? saved : null;
+        }
+
+        internal static SlotProgress? ReadAnySlot(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 512 * 1024)
+                return null;
             var saved = JsonSerializer.Deserialize<SlotProgress>(bytes);
-            return saved != null && saved.Slot == slot && saved.Forge is { Length: 3 } &&
+            return saved != null && saved.Slot >= 0 && saved.Forge is { Length: 3 } &&
                 saved.Items is { Length: <= 4096 } && saved.Runs is not (< 0 or int.MaxValue) &&
                 saved.Completed >= 0 && saved.Completed <= saved.StartedRuns &&
                 saved.Tutorials is not { Length: > 1024 } ? saved : null;
@@ -114,6 +122,7 @@ internal static partial class LobbySession
             File.WriteAllBytes(path + ".tmp", bytes);
             File.Move(path + ".tmp", path, true);
             _lastProfile = bytes;
+            UploadClientProfileToHost(bytes);
         }
         catch (Exception ex) { _log?.Warning(ex, "[Continue] Cannot save research"); }
     }
@@ -124,46 +133,60 @@ internal static partial class LobbySession
         {
             int slot = pinnedSlot ?? ResolveSaveSlotNumber(null);
             var path = ProgressPath(CharacterFolder, slot);
-            if (!File.Exists(path)) return;
-            var saved = SlotProgress.Read(File.ReadAllBytes(path), slot);
-            if (saved == null) return;
-            // Merge before native User.newGame checks for the first run and
-            // increments runs. Applying twice (including Continue) is idempotent.
-            var stats = user.userStats ??= new dc.UserStats();
-            stats.runs = Math.Max(stats.runs, saved.StartedRuns);
-            stats.runsCompleted = Math.Max(stats.runsCompleted, saved.Completed);
-            if (user.flags != null) user.flags.value |= saved.CollectorFlags & 3;
-            if (saved.Tutorials is { Length: > 0 })
+            if (File.Exists(path))
             {
-                var tutorial = user.tutorial ??= new Tutorial();
-                var dones = tutorial.dones ??= new dc.haxe.ds.StringMap();
-                foreach (var id in saved.Tutorials)
-                    if (!string.IsNullOrWhiteSpace(id) && id.Length <= 128)
-                        dones.set(id.AsHaxeString(), true);
+                var saved = SlotProgress.Read(File.ReadAllBytes(path), slot);
+                if (saved != null)
+                    ApplySlotProgressRecord(user, saved);
             }
-            if (user.itemMeta is not { } meta) return;
-            for (int i = 1; i <= 3; i++)
-                if (saved.Forge[i-1] > meta.f_getInvestedCells(i))
-                    meta.forgeInvestedCells.set(i, saved.Forge[i-1]);
-            var entries = new Dictionary<string, ItemProgress>();
-            for (int i = 0; i < meta.itemProgress.length; i++)
-                if (meta.itemProgress.getDyn(i) is ItemProgress entry && entry.itemId?.ToString() is string id)
-                    entries[id] = entry;
-            foreach (var item in saved.Items)
+
+            if (_role == NetRole.Client && TryGetHostSyncedProfile() is { } hostProfile)
             {
-                if (!entries.TryGetValue(item.Id, out var entry))
-                {
-                    var id = item.Id.AsHaxeString();
-                    if (dc.Data.Class.item.byId.get(id) == null) continue;
-                    entries[item.Id] = entry = new ItemProgress(id);
-                    meta.itemProgress.push(entry);
-                }
-                if (entry.unlocked) continue;
-                entry.unlocked = item.Unlocked;
-                entry.investedCells = Math.Max(entry.investedCells, item.Cells);
+                ApplySlotProgressRecord(user, hostProfile);
+                _log?.Information("[NetMod][PlayerSave] Applied host-stored personal profile ({Items} blueprints, runs={Runs})",
+                    hostProfile.Items.Length, hostProfile.StartedRuns);
             }
         }
         catch (Exception ex) { _log?.Warning(ex, "[Continue] Cannot restore research"); }
+    }
+
+    private static void ApplySlotProgressRecord(dc.User user, SlotProgress saved)
+    {
+        // Merge before native User.newGame checks for the first run and
+        // increments runs. Applying twice (including Continue) is idempotent.
+        var stats = user.userStats ??= new dc.UserStats();
+        stats.runs = Math.Max(stats.runs, saved.StartedRuns);
+        stats.runsCompleted = Math.Max(stats.runsCompleted, saved.Completed);
+        if (user.flags != null) user.flags.value |= saved.CollectorFlags & 3;
+        if (saved.Tutorials is { Length: > 0 })
+        {
+            var tutorial = user.tutorial ??= new Tutorial();
+            var dones = tutorial.dones ??= new dc.haxe.ds.StringMap();
+            foreach (var id in saved.Tutorials)
+                if (!string.IsNullOrWhiteSpace(id) && id.Length <= 128)
+                    dones.set(id.AsHaxeString(), true);
+        }
+        if (user.itemMeta is not { } meta) return;
+        for (int i = 1; i <= 3; i++)
+            if (saved.Forge[i-1] > meta.f_getInvestedCells(i))
+                meta.forgeInvestedCells.set(i, saved.Forge[i-1]);
+        var entries = new Dictionary<string, ItemProgress>();
+        for (int i = 0; i < meta.itemProgress.length; i++)
+            if (meta.itemProgress.getDyn(i) is ItemProgress entry && entry.itemId?.ToString() is string id)
+                entries[id] = entry;
+        foreach (var item in saved.Items)
+        {
+            if (!entries.TryGetValue(item.Id, out var entry))
+            {
+                var id = item.Id.AsHaxeString();
+                if (dc.Data.Class.item.byId.get(id) == null) continue;
+                entries[item.Id] = entry = new ItemProgress(id);
+                meta.itemProgress.push(entry);
+            }
+            if (entry.unlocked) continue;
+            entry.unlocked = item.Unlocked;
+            entry.investedCells = Math.Max(entry.investedCells, item.Cells);
+        }
     }
 
     internal static void DeleteProfile(string folder, int slot)

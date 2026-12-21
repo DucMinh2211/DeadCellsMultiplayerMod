@@ -48,7 +48,7 @@ namespace DeadCellsMultiplayerMod
 
         // ---------------------------------------------------------------- host
 
-        internal static bool TryResumePeer(Action<string> send)
+        internal static bool TryResumePeer(int clientId, Action<string> send)
         {
             // Run only on the game thread. Never load an older save when the game
             // refuses a checkpoint, e.g. while changing biomes.
@@ -62,6 +62,7 @@ namespace DeadCellsMultiplayerMod
                     _log?.Warning("[NetMod][Continue] Current world cannot be saved yet. Toggle ready to retry.");
                     return false;
                 }
+                SendPlayerSavesToClient(clientId, null, send);
                 if (!TrySendContinueWorldToClients(out var reason, send))
                 {
                     _log?.Warning("[NetMod][Continue] Rejoin snapshot failed: {Reason}", reason);
@@ -311,6 +312,7 @@ namespace DeadCellsMultiplayerMod
 
         internal static void ResetContinueWorldTransfer()
         {
+            ResetHostPlayerSaveSync();
             bool loadActive;
             lock (s_continueWorldLock)
             {

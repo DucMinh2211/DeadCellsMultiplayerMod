@@ -86,25 +86,42 @@ internal static class ClientCharacterStore
         using var stream = File.OpenRead(path);
         if (stream.Length <= Header.Length + DigestSize || stream.Length > MaxSize)
             throw new InvalidDataException("Invalid character file size");
-        Span<byte> bytes = new byte[(int)stream.Length];
+        var bytes = new byte[(int)stream.Length];
         stream.ReadExactly(bytes);
-        var json = bytes[(Header.Length + DigestSize)..];
-        if (!bytes.StartsWith(Header) ||
-            !bytes.Slice(Header.Length, DigestSize).SequenceEqual(SHA256.HashData(json)))
-            throw new InvalidDataException("Incompatible or damaged character file");
-
-        var state = JsonSerializer.Deserialize<ClientCharacter>(json)
-            ?? throw new InvalidDataException("Empty character");
+        var state = DecodeBytes(bytes);
         Validate(state, key);
         return state;
     }
 
-    private static void Validate(ClientCharacter state, CharacterKey key)
+    internal static ClientCharacter DecodeBytes(byte[] bytes)
     {
-        if (key.World == Guid.Empty || key.Slot < 0 || state.Key != key ||
+        if (bytes == null || bytes.Length <= Header.Length + DigestSize || bytes.Length > MaxSize)
+            throw new InvalidDataException("Invalid character file size");
+        ReadOnlySpan<byte> span = bytes;
+        var json = span[(Header.Length + DigestSize)..];
+        if (!span.StartsWith(Header) ||
+            !span.Slice(Header.Length, DigestSize).SequenceEqual(SHA256.HashData(json)))
+            throw new InvalidDataException("Incompatible or damaged character file");
+
+        var state = JsonSerializer.Deserialize<ClientCharacter>(json)
+            ?? throw new InvalidDataException("Empty character");
+        ValidateStructure(state);
+        return state;
+    }
+
+    private static void ValidateStructure(ClientCharacter state)
+    {
+        if (state.Key.World == Guid.Empty || state.Key.Slot < 0 ||
             state.Life <= 0 || state.MaxLife <= 0 || state.Healings < 0 ||
             state.OpenedDoors is { Length: > 1024 } ||
             state.Inventory is not { Length: > 0 and < MaxSize })
             throw new InvalidDataException("Invalid character or wrong slot/run");
+    }
+
+    private static void Validate(ClientCharacter state, CharacterKey key)
+    {
+        if (key.World == Guid.Empty || key.Slot < 0 || state.Key != key)
+            throw new InvalidDataException("Invalid character or wrong slot/run");
+        ValidateStructure(state);
     }
 }

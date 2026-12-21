@@ -139,6 +139,7 @@ internal static partial class LobbySession
             var encoded = ClientCharacterStore.Encode(state);
             if (encoded.AsSpan().SequenceEqual(_lastCharacter)) return;
             ClientCharacterStore.Save(CharacterFolder, key, encoded);
+            UploadClientCharacterToHost(encoded);
             if (_lastCharacter == null)
                 _log?.Information("[NetMod][Continue] Checkpointed client character {Key}", key);
             _lastCharacter = encoded;
@@ -195,17 +196,39 @@ internal static partial class LobbySession
         bool readable = key.HasValue;
         if (key is { } resolved)
         {
-            try
+            if (TryGetHostSyncedCharacter(resolved.World, resolved.Slot, resolved.Seed, out var hostSaved) &&
+                hostSaved != null)
             {
-                saved = ClientCharacterStore.Recover(CharacterFolder, resolved, out var backup);
-                if (backup) _log?.Warning("[NetMod][Continue] Recovered client character from backup {Key}", resolved);
-                if (saved != null) inventory = ReadInventory(saved.Inventory);
+                try
+                {
+                    inventory = ReadInventory(hostSaved.Inventory);
+                    saved = hostSaved;
+                    _log?.Information("[NetMod][PlayerSave] Restored client character from host per-player save {Key}", resolved);
+                    try { ClientCharacterStore.Save(CharacterFolder, resolved, ClientCharacterStore.Encode(hostSaved)); }
+                    catch { }
+                }
+                catch (Exception ex)
+                {
+                    saved = null;
+                    inventory = null;
+                    _log?.Warning(ex, "[NetMod][PlayerSave] Host-stored client character was unreadable, falling back to local save");
+                }
             }
-            catch (Exception ex)
+
+            if (saved == null)
             {
-                readable = false;
-                saved = null;
-                _log?.Warning(ex, "[NetMod][Continue] Keeping unreadable client checkpoint intact");
+                try
+                {
+                    saved = ClientCharacterStore.Recover(CharacterFolder, resolved, out var backup);
+                    if (backup) _log?.Warning("[NetMod][Continue] Recovered client character from backup {Key}", resolved);
+                    if (saved != null) inventory = ReadInventory(saved.Inventory);
+                }
+                catch (Exception ex)
+                {
+                    readable = false;
+                    saved = null;
+                    _log?.Warning(ex, "[NetMod][Continue] Keeping unreadable client checkpoint intact");
+                }
             }
         }
 
