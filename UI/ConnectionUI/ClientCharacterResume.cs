@@ -163,12 +163,12 @@ internal static partial class LobbySession
             throw new InvalidDataException("Inventory length mismatch");
 
         // The world came from another process. Never reuse its serializer identities.
+        inventory.__uid = NextHxbitUid();
         var seen = new HashSet<nint>();
         void Reidentify(InventItem? item)
         {
             if (item == null || !seen.Add(item.HashlinkPointer)) return;
-            var serializer = dc.hxbit.Serializer.Class;
-            item.__uid = (serializer.SEQ << 24) | ++serializer.UID;
+            item.__uid = NextHxbitUid();
             Reidentify(item.pairedItem);
             Reidentify(item.altItem);
         }

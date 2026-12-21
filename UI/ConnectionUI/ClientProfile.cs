@@ -80,8 +80,47 @@ internal static partial class LobbySession
             user.itemMeta.revealAllBaseItems();
         }
         ApplySlotProgress(user, _characterSlot);
+        // The local profile (ItemMetaManager, ItemProgress entries, Tutorial, UserStats) was
+        // deserialized from a DIFFERENT save than the host's world. Its hxbit __uid values can
+        // collide with objects in the host's save (notably tool.GameData), causing hxbit to
+        // back-reference an ItemProgress in place of GameData on the next biome transition
+        // ("Can't cast tool.ItemProgress to tool.GameData"). Always allocate fresh UIDs.
+        ReidentifyProfileGraph(user);
         // A first-time join via Continue skips User.newGame entirely.
         if (user.userStats.runs == 0) user.userStats.runs = 1;
+    }
+
+    private static int NextHxbitUid()
+    {
+        var serializer = dc.hxbit.Serializer.Class;
+        return (serializer.SEQ << 24) | ++serializer.UID;
+    }
+
+    private static void ReidentifyProfileGraph(dc.User user)
+    {
+        try
+        {
+            if (user.tutorial != null)
+                user.tutorial.__uid = NextHxbitUid();
+            if (user.userStats != null)
+                user.userStats.__uid = NextHxbitUid();
+            if (user.itemMeta is { } meta)
+            {
+                meta.__uid = NextHxbitUid();
+                if (meta.itemProgress is { } list)
+                {
+                    for (int i = 0; i < list.length; i++)
+                    {
+                        if (list.getDyn(i) is ItemProgress entry)
+                            entry.__uid = NextHxbitUid();
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.Warning(ex, "[Continue] Failed to re-identify profile hxbit UIDs");
+        }
     }
 
     internal static void ResearchUnlocked(ItemMetaManager meta)
