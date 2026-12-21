@@ -66,16 +66,27 @@ internal static partial class LobbySession
         // Never journal another player's tutorial/Collector flags on Continue.
         user.tutorial = local?.tutorial ?? new Tutorial();
         user.flags = local?.flags ?? new dc.hxbit.EnumFlagsData();
+        // Never copy local.userStats directly onto the host's User: local.userStats holds
+        // nested hxbit.Serializable objects (BiomeStat, MobStat, BossRushData, SpeedrunData)
+        // whose __uid values from the local save collide with tool.GameData in the host's save
+        // ("Can't cast BiomeStat to tool.GameData" on biome transition). Always allocate a fresh
+        // UserStats and copy only the run counters.
+        var freshStats = new dc.UserStats();
+        if (local?.userStats is { } localStats)
+        {
+            freshStats.runs = localStats.runs;
+            freshStats.runsCompleted = localStats.runsCompleted;
+        }
+        user.userStats = freshStats;
+
         if (local?.itemMeta is { } meta)
         {
             user.itemMeta = meta;
             meta._user = user;
-            user.userStats = local.userStats ?? new dc.UserStats();
         }
         else
         {
             _log?.Warning("[Continue] Empty local slot {Slot}, using base unlocks", _characterSlot);
-            user.userStats = new dc.UserStats();
             user.itemMeta = new ItemMetaManager(user);
             user.itemMeta.revealAllBaseItems();
         }

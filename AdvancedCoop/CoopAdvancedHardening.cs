@@ -392,23 +392,43 @@ public sealed class CoopAdvancedHardening :
         }
     }
 
+    private static readonly Dictionary<int, string> LastLobbyStateNameByPeer = new();
+    private static readonly object LobbyStateNameSync = new();
+
     public static void ReceiveLobbyState(string payload)
     {
         if (string.IsNullOrWhiteSpace(payload))
             return;
 
-        // Live-room heartbeat only. Username updates are applied when the value actually changes
-        // (ReceiveRemoteUsername is change-gated) so this path must not spam logs/UI refreshes.
+        // Live-room heartbeat only. With 2+ guests, each guest sends LOBBYSTATE every ~0.5s.
+        // Calling ReceiveRemoteUsername unconditionally ping-ponged _remoteUsername between
+        // Guest 1 and Guest 2, forcing a full Main Menu UI + LobbyHeadFx rebuild 4-6x/sec.
+        // Gate by per-peer name change so heartbeats never spam UI rebuilds.
         try
         {
             var parts = payload.Split('|');
+            var peerId = 0;
+            if (parts.Length >= 2)
+                int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out peerId);
+
             var nameIndex = parts.Length >= 2 ? 1 : 0;
             if (parts.Length > nameIndex && !string.IsNullOrWhiteSpace(parts[nameIndex]))
             {
                 var name = parts[nameIndex].Trim();
                 if (name.Length > 64)
                     name = name[..64];
-                LobbySession.ReceiveRemoteUsername(name);
+
+                bool changed;
+                lock (LobbyStateNameSync)
+                {
+                    changed = !LastLobbyStateNameByPeer.TryGetValue(peerId, out var prev) ||
+                              !string.Equals(prev, name, StringComparison.Ordinal);
+                    if (changed)
+                        LastLobbyStateNameByPeer[peerId] = name;
+                }
+
+                if (changed)
+                    LobbySession.ReceiveRemoteUsername(name);
             }
         }
         catch (Exception ex)
