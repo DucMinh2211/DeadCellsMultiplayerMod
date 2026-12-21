@@ -217,6 +217,18 @@ public sealed partial class NetNode
             $"PSAVE|{kind}|{transferId}|{index}|{count}|{chunk}"));
     }
 
+    public void SendWorldItemClaim(string kind, string room, int seed, int x, int y, string itemId)
+    {
+        if (!HasAnyConnection())
+            return;
+
+        var safeRoom = (room ?? string.Empty).Replace("|", "/", StringComparison.Ordinal).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
+        var safeItem = (itemId ?? string.Empty).Replace("|", "/", StringComparison.Ordinal).Replace("\r", string.Empty, StringComparison.Ordinal).Replace("\n", string.Empty, StringComparison.Ordinal);
+        SendRaw(string.Create(
+            CultureInfo.InvariantCulture,
+            $"WITEM|{kind}|{safeRoom}|{seed}|{x}|{y}|{safeItem}"));
+    }
+
     public void SendLineToClient(int clientId, string line)
     {
         if (_role != NetRole.Host || clientId <= 0 || string.IsNullOrEmpty(line))

@@ -137,6 +137,7 @@ public sealed partial class NetNode
             _pendingInterBreakableGroundEvents.Clear();
             _pendingBossRuneUpdateCells.Clear();
             _pendingInterPortalEvents.Clear();
+            _pendingWorldItemClaims.Clear();
             _hasLocalHpSnapshot = false;
         }
         lock (_usedClientIds)

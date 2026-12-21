@@ -615,6 +615,26 @@ public sealed partial class NetNode
             return true;
         }
 
+        if (line.StartsWith("WITEM|", StringComparison.Ordinal))
+        {
+            var parts = line.Split('|', 7);
+            if (parts.Length == 7 &&
+                int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out var seed) &&
+                int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out var x) &&
+                int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var y))
+            {
+                var ev = new WorldItemClaimEvent(parts[1], parts[2], seed, x, y, parts[6]);
+                lock (_sync)
+                {
+                    AddBoundedLocked(_pendingWorldItemClaims, ev, PendingInteractionLimit);
+                    _hasRemote = true;
+                }
+                if (_role == NetRole.Host && senderId.HasValue)
+                    forwardLine = line + "\n";
+            }
+            return true;
+        }
+
         if (line.StartsWith("RESTART|", StringComparison.Ordinal))
         {
             var payload = line["RESTART|".Length..];

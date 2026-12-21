@@ -661,6 +661,7 @@ namespace DeadCellsMultiplayerMod
             RegisterPickupCinematics();
             dc.libs.misc.Hook_Cinematic.update += UpdateQueenTimeline;
             RegisterSharedDrops();
+            RegisterWorldItemSync();
             RegisterFusion();
             Hook_Hero.onEquipedItemsChange += (orig, self, hud, init, transform) =>
             {

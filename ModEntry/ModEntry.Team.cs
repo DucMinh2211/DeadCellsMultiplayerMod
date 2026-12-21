@@ -35,6 +35,7 @@ public partial class ModEntry
         _pings.Clear();
         _armed.Clear();
         ClearDrops();
+        ClearWorldItemSync(changingRoom);
         _teamLevel = 0;
         _teamNet = null;
     }
@@ -83,6 +84,7 @@ public partial class ModEntry
             finally { NetNode.ReleaseConsumedList(frames); }
         }
         TickDrops(hero, net, now);
+        TickWorldItemSync(hero, net);
         TickFusion(hero,net,now,active);
         if (!active || !net.HasRemote) return;
 

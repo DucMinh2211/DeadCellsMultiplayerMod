@@ -362,6 +362,9 @@ public sealed partial class NetNode
     public bool TryConsumeInterTreasureChestEvents(out List<InterTreasureChestEvent> events)
         => TryConsumePending(_pendingInterTreasureChestEvents, out events);
 
+    public bool TryConsumeWorldItemClaims(out List<WorldItemClaimEvent> events)
+        => TryConsumePending(_pendingWorldItemClaims, out events);
+
     public bool TryConsumeInterVineLadderEvents(out List<InterVineLadderEvent> events)
         => TryConsumePending(_pendingInterVineLadderEvents, out events);
 

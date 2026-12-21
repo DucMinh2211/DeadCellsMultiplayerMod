@@ -36,6 +36,7 @@ public sealed partial class NetNode
             _pendingInterBreakableGroundEvents.Clear();
             _pendingBossRuneUpdateCells.Clear();
             _pendingInterPortalEvents.Clear();
+            _pendingWorldItemClaims.Clear();
         }
         if (_useSteamTransport)
         {
