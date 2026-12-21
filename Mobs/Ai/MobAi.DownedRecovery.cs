@@ -153,13 +153,13 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
             }
 
             TryClearHostMobInvalidPlayerTargets(mob);
-            if (TryGetCurrentHostAttackTarget(mob, out _))
-                return;
             if (HasLocalQueuedOrChargingSkill(mob))
                 return;
 
             Entity? survivor = null;
-            if (TryResolveDetectedHostCombatTarget(mob, out var detected))
+            if (TryGetCurrentHostAttackTarget(mob, out var existingTarget) && !ModEntry.IsEntityDownedForCombat(existingTarget))
+                survivor = existingTarget;
+            else if (TryResolveDetectedHostCombatTarget(mob, out var detected))
                 survivor = detected;
             else
                 survivor = ResolveClosestLivingHostCombatTarget(mob, HostBossSurvivorRetargetMaxDistancePx);
@@ -169,7 +169,10 @@ namespace DeadCellsMultiplayerMod.Mobs.MobsSynchronization
 
             try
             {
-                mob.setAttackTarget(survivor);
+                if (!ReferenceEquals(mob.aTarget, survivor))
+                    mob.setAttackTarget(survivor);
+                if (mob.nemesisTarget == null || ModEntry.IsEntityDownedForCombat(mob.nemesisTarget))
+                    mob.setNemesisTarget(survivor);
                 session.Lifecycle.TryWakeMobForForcedSimulation(mob);
             }
             catch
